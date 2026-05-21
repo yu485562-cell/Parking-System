@@ -1,0 +1,63 @@
+#include "MyQueue.h"
+#include <stdlib.h>
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+// 全局队列初始化（空实现）
+void init_global_queue()
+{
+
+}
+
+// 初始化队列
+MyQueue* InitQueue()
+{
+    MyQueue* my = (MyQueue*)malloc(sizeof(MyQueue));
+    assert(my);
+    my->front = my->rear = 0;
+    return my;
+}
+
+// 入队
+void Push(MyQueue* que)
+{
+    assert(que);
+    if ((que->rear + 1) % QUEUESIZE == que->front)
+    {
+        printf("队列已满，排队失败\n");
+        return;
+    }
+    printf("请填写排队车辆信息:\n");
+    printf("请输入车牌号：");
+    // 修复：scanf需要传接收参数（que->queue[que->rear].carid）
+    scanf("%s", que->queue[que->rear].carid);
+    que->rear = (que->rear + 1) % QUEUESIZE;
+    printf("排队成功\n");
+}
+
+// 出队
+bool Pop(MyQueue* que, char* id)
+{
+    assert(que);
+    assert(id); // 确保id不是NULL
+    if (que->front == que->rear)
+    {
+        printf("没有车辆排队\n");
+        return false;
+    }
+    strcpy(id, que->queue[que->front].carid);
+    que->front = (que->front + 1) % QUEUESIZE;
+    printf("欢迎 %s 进场\n", id);
+    return true;
+}
+
+// 释放队列
+void DestoryQue(MyQueue** que)
+{
+    assert(que);
+    if (*que == NULL) return;
+    free(*que);
+    *que = NULL;
+    printf("队列内存释放成功\n");
+}

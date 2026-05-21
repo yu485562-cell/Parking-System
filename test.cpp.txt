@@ -1,0 +1,77 @@
+#include"parking.h"
+
+// --- 主程序界面 ---
+
+int main() {
+    srand((unsigned)time(NULL));
+    ParkingSystem* ps = InitSys(2, 3, 4); // 2层，3行4列
+    int choice;
+    bool loggedIn = false;
+
+    system(CLEAR);
+    while (1) {
+        printf(BLUE "========================================\n" NONE);
+        printf(YELLOW "      智慧停车后台管理系统 v1.0\n" NONE);
+        printf(BLUE "========================================\n" NONE);
+        printf(" 1.管理员注册      2.管理员登录\n");
+        printf(" 3.车辆入场登记    4.车辆离场结算\n");
+        printf(" 5.车位状态实时图  6.VIP会员管理\n");
+        printf(" 7.月度财务报表    0.退出系统\n");
+        printf("----------------------------------------\n");
+        printf("当前状态: %s\n", loggedIn ? GREEN "已登录" NONE : RED "未登录" NONE);
+        printf("请选择操作: ");
+
+        if (scanf("%d", &choice) != 1) break;
+
+        switch (choice) {
+        case 1: {
+            uint64_t id, pw; char n[20];
+            printf("输入ID(数字), 密码(数字), 姓名: ");
+            scanf("%llu %llu %s", &id, &pw, n);
+            if (MRegister(&ps->mgs, id, pw, n)) printf("注册成功！\n");
+            else printf("失败：名额满或ID重复。\n");
+            Refresh(); break;
+        }
+        case 2: {
+            uint64_t id, pw;
+            printf("ID: "); scanf("%llu", &id);
+            printf("密码: "); scanf("%llu", &pw);
+            loggedIn = MLogin(&ps->mgs, id, pw);
+            if (loggedIn) printf("登录成功，欢迎回来！\n");
+            else printf("账号或密码错误！\n");
+            Refresh(); break;
+        }
+        case 3: {
+            char cid[15]; User u;
+            printf("车牌号: "); scanf("%s", cid);
+            printf("车主姓名: "); scanf("%s", u.name);
+            CarIn(ps, cid, u);
+            Refresh(); break;
+        }
+        case 4: {
+            if (!loggedIn) { printf("权限不足，请先登录！\n"); Refresh(); break; }
+            char cid[15];
+            printf("输入离场车牌: "); scanf("%s", cid);
+            CarOut(ps, cid);
+            Refresh(); break;
+        }
+        case 5:
+            ShowSeatMessage(&ps->css);
+            Refresh(); break;
+        case 6: {
+            char cid[15]; float m;
+            printf("输入车牌及充值金额: "); scanf("%s %f", cid, &m);
+            AddVipCar(&ps->vip, cid, m);
+            Refresh(); break;
+        }
+        case 7: {
+            if (!loggedIn) { printf("权限不足！\n"); Refresh(); break; }
+            int m; printf("查询月份(1-12): "); scanf("%d", &m);
+            ShowRecords(&ps->rs, m);
+            Refresh(); break;
+        }
+        case 0: exit(0);
+        }
+    }
+    return 0;
+}

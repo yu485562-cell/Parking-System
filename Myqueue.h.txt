@@ -1,0 +1,29 @@
+#pragma once
+#ifndef _INC_MYQUEUE
+#define _INC_MYQUEUE
+#include"parking.h"
+#include <stdbool.h>
+
+#define QUEUESIZE 10
+
+// 队列元素
+typedef struct QueueElem
+{
+    char carid[CARIDSIZE];
+} QueueElem;
+
+typedef struct MyQueue
+{
+    QueueElem queue[QUEUESIZE]; // 队列数组
+    int front;                  // 队头指针
+    int rear;                   // 队尾指针
+} MyQueue;
+
+// 函数声明
+MyQueue* InitQueue();
+void Push(MyQueue* que);
+bool Pop(MyQueue* que, char* id);
+void DestoryQue(MyQueue** que);
+void Init_global_queue();
+
+#endif

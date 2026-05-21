@@ -1,0 +1,12 @@
+build/
+cmake-build-*/
+*.exe
+*.obj
+*.o
+*.ilk
+*.pdb
+*.user
+.vs/
+.vscode/
+data/*.csv
+!data/.gitkeep

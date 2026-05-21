@@ -1,0 +1,247 @@
+#include"parking.h"
+#include"Myqueue.h"
+// --- 初始化与内存管理 ---
+
+
+MyQueue* que = NULL;
+
+// 时间工具函数
+time_t GetSystemTime(char* buff)
+{
+    const char* week[] = { "星期日","星期一","星期二","星期三","星期四","星期五","星期六" };
+    time_t t = time(NULL);
+    struct tm* ptm = localtime(&t);
+    sprintf(buff, "%d-%d-%d %s %d:%d:%d", ptm->tm_year + 1900,
+        ptm->tm_mon + 1, ptm->tm_mday, week[ptm->tm_wday],
+        ptm->tm_hour, ptm->tm_min, ptm->tm_sec);
+    return t;
+}
+
+ParkingSystem* InitSys(int levels, int rows, int cols) {
+    ParkingSystem* sys = (ParkingSystem*)malloc(sizeof(ParkingSystem));
+    if (!sys) return NULL;
+
+    // 管理员初始化
+    sys->mgs.msize = 0;
+
+    // 停车场初始化
+    sys->css.level = levels;
+    sys->css.row = rows;
+    sys->css.col = cols;
+    sys->css.waitareasize = 0;
+    sys->css.levelsizes = (size_t*)malloc(levels * sizeof(size_t));
+    sys->css.parkinglot = (CarSeat***)malloc(levels * sizeof(CarSeat**));
+
+    for (int i = 0; i < levels; i++) {
+        sys->css.levelsizes[i] = rows * cols;
+        sys->css.parkinglot[i] = (CarSeat**)malloc(rows * sizeof(CarSeat*));
+        for (int j = 0; j < rows; j++) {
+            sys->css.parkinglot[i][j] = (CarSeat*)malloc(cols * sizeof(CarSeat));
+            for (int k = 0; k < cols; k++) {
+                sys->css.parkinglot[i][j][k].isused = false;
+                snprintf(sys->css.parkinglot[i][j][k].seatid, IDSIZE, "%d-%d-%d", i + 1, j + 1, k + 1);
+            }
+        }
+    }
+
+    // 记录与VIP初始化
+    sys->rs.capacity = INIT_CAPACITY;
+    sys->rs.size = 0;
+    sys->rs.precords = (Record*)malloc(sys->rs.capacity * sizeof(Record));
+
+    sys->vip.capacity = INIT_CAPACITY;
+    sys->vip.size = 0;
+    sys->vip.vip = (VipCar*)malloc(sys->vip.capacity * sizeof(VipCar));
+
+    return sys;
+}
+
+// --- 管理员模块 ---
+
+bool MRegister(ManagerStore* pms, uint64_t id, uint64_t passwd, const char* name) {
+    if (pms->msize >= MSIZE) return false;
+    for (size_t i = 0; i < pms->msize; i++) if (pms->manager[i].id == id) return false;
+
+    pms->manager[pms->msize].id = id;
+    pms->manager[pms->msize].passwd = passwd;
+    strncpy(pms->manager[pms->msize].name, name, NAMESIZE);
+    pms->msize++;
+    return true;
+}
+
+bool MLogin(const ManagerStore* pms, uint64_t id, uint64_t passwd) {
+    for (size_t i = 0; i < pms->msize; i++) {
+        if (pms->manager[i].id == id && 
+            pms->manager[i].passwd == passwd) return true;
+    }
+    return false;
+}
+
+// --- VIP 模块 ---
+
+void AddVipCar(VipStore* pvs, const char* carid, float money) {
+    for (int i = 0; i < pvs->size; i++) {
+        if (strcmp(pvs->vip[i].carid, carid) == 0) {
+            pvs->vip[i].leftmoney += money;
+            printf(YELLOW "充值成功！当前余额: %.2f\n" NONE, pvs->vip[i].leftmoney);
+            return;
+        }
+    }
+    if (pvs->size >= pvs->capacity) {
+        pvs->capacity *= 2;
+        pvs->vip = (VipCar*)realloc(pvs->vip, pvs->capacity * sizeof(VipCar));
+    }
+    strcpy(pvs->vip[pvs->size].carid, carid);
+    pvs->vip[pvs->size].leftmoney = money;
+    pvs->size++;
+    printf(GREEN "VIP添加成功！\n" NONE);
+}
+
+bool IsVip(VipStore* pvs, const char* carid) {
+    for (int i = 0; i < pvs->size; i++) {
+        if (strcmp(pvs->vip[i].carid, carid) == 0) return true;
+    }
+    return false;
+}
+
+// --- 核心业务：入场、出场、调度 ---
+
+void CarIn(ParkingSystem* ps, const char* carid, User user) {
+    CarSeatStore* pcss = &(ps->css);
+    // 找空位
+    for (int l = 0; l < pcss->level; l++) {
+        for (size_t r = 0; r < pcss->row; r++) {
+            for (size_t c = 0; c < pcss->col; c++) {
+                if (!pcss->parkinglot[l][r][c].isused) {
+                    CarSeat* s = &pcss->parkinglot[l][r][c];
+                    s->isused = true;
+                    s->intime = time(NULL);
+                    strcpy(s->carid, carid);
+                    s->user = user;
+                    printf(GREEN "入场成功！车位: %s\n" NONE, s->seatid);
+                    return;
+                }
+            }
+        }
+    }
+    // 等待区
+    if (pcss->waitareasize < WAITAREANUM) {
+        strcpy(pcss->waitarea[pcss->waitareasize].carid, carid);
+        pcss->waitarea[pcss->waitareasize].user = user;
+        pcss->waitarea[pcss->waitareasize].isused = true;
+        pcss->waitareasize++;
+        printf(BLUE "场内已满，已进入等待区第 %zu 位。\n" NONE, pcss->waitareasize);
+    }
+    else {
+        printf(RED "警告：等待区已满，请驶离！\n" NONE);
+    }
+}
+
+void CarOut(ParkingSystem* ps, const char* carid) {
+    CarSeatStore* pcss = &(ps->css);
+    CarSeat* target = NULL;
+
+    for (int l = 0; l < pcss->level; l++) {
+        for (size_t r = 0; r < pcss->row; r++) {
+            for (size_t c = 0; c < pcss->col; c++) {
+                if (pcss->parkinglot[l][r][c].isused && strcmp(pcss->parkinglot[l][r][c].carid, carid) == 0) {
+                    target = &pcss->parkinglot[l][r][c];
+                    goto FOUND;
+                }
+            }
+        }
+    }
+    printf(RED "未找到该车辆！\n" NONE); return;
+
+FOUND:
+    {
+        float price = CalPrice(target->intime, IsVip(&(ps->vip), carid));
+        printf(YELLOW "费用计算中... 需支付: %.2f 元\n" NONE, price);
+
+        // VIP 自动扣款
+        for (int i = 0; i < ps->vip.size; i++) {
+            if (strcmp(ps->vip.vip[i].carid, carid) == 0) {
+                ps->vip.vip[i].leftmoney -= price;
+                printf("VIP自动扣费，剩余余额: %.2f\n", ps->vip.vip[i].leftmoney);
+            }
+        }
+
+        AddRecord(&(ps->rs), carid, price);
+        target->isused = false;
+        printf(GREEN "出场完毕。车位 %s 已释放。\n" NONE, target->seatid);
+
+        // 等待区调度 (VIP优先)
+        if (pcss->waitareasize > 0) {
+            int bestIdx = 0;
+            for (int i = 0; i < pcss->waitareasize; i++) {
+                if (IsVip(&(ps->vip), pcss->waitarea[i].carid)) { bestIdx = i; break; }
+            }
+            // 移入场内
+            CarSeat next = pcss->waitarea[bestIdx];
+            target->isused = true;
+            target->intime = time(NULL);
+            strcpy(target->carid, next.carid);
+            target->user = next.user;
+            // 移除等待区记录
+            for (size_t i = bestIdx; i < pcss->waitareasize - 1; i++) pcss->waitarea[i] = pcss->waitarea[i + 1];
+            pcss->waitareasize--;
+            printf(BLUE ">>> 自动调度：等待区车辆 [%s] 已优先进入场内。\n" NONE, target->carid);
+        }
+    }
+}
+
+// --- 辅助功能 ---
+
+float CalPrice(time_t start, bool isVip) {
+    double diff = difftime(time(NULL), start);
+    int unit = (int)(diff / 10) + 1; // 简化演示：每10秒计费一次
+    float total = unit * 2.0f;
+    return isVip ? total * 0.5f : total; // VIP五折
+}
+
+void AddRecord(RecordStore* prs, const char* carid, float money) {
+    if (prs->size >= prs->capacity) {
+        prs->capacity *= 2;
+        prs->precords = (Record*)realloc(prs->precords, prs->capacity * sizeof(Record));
+    }
+    Record* r = &prs->precords[prs->size++];
+    r->orderno = time(NULL) + rand() % 100;
+    r->paytimesec = time(NULL);
+    r->money = money;
+    strcpy(r->carid, carid);
+    struct tm* t = localtime(&r->paytimesec);
+    strftime(r->paytime, TIMESIZE, "%Y-%m-%d %H:%M", t);
+}
+
+void ShowSeatMessage(CarSeatStore* pcss) {
+    printf("\n" BLUE "=== 停车场平面图 (绿色:[ ]空闲 红色:[X]占用) ===" NONE "\n");
+    for (int l = 0; l < pcss->level; l++) {
+        printf("第 %d 层:\n", l + 1);
+        for (size_t r = 0; r < pcss->row; r++) {
+            printf("行%02zu | ", r + 1);
+            for (size_t c = 0; c < pcss->col; c++) {
+                if (pcss->parkinglot[l][r][c].isused) printf(RED "[X] " NONE);
+                else printf(GREEN "[ ] " NONE);
+            }
+            printf("\n");
+        }
+    }
+    printf("等待区排队: %zu 辆车\n", pcss->waitareasize);
+}
+
+void ShowRecords(RecordStore* prs, int month) {
+    printf("\n" YELLOW "--- %d 月财务流水 ---" NONE "\n", month);
+    for (int i = 0; i < prs->size; i++) {
+        struct tm* t = localtime(&prs->precords[i].paytimesec);
+        if (t->tm_mon + 1 == month) {
+            printf("单号:%llu | 车辆:%s | 时间:%s | 金额:%.2f\n",
+                prs->precords[i].orderno, prs->precords[i].carid, prs->precords[i].paytime, prs->precords[i].money);
+        }
+    }
+}
+
+void Refresh() {
+    printf("\n操作完成。按任意键返回...");
+    getchar(); getchar();
+    system(CLEAR);
+}

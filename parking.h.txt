@@ -1,0 +1,118 @@
+#pragma once
+#ifndef _INC_PARKING
+#define _INC_PARKING
+
+#define _CRT_SECURE_NO_WARNINGS
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include <time.h>
+#include<stdint.h>
+
+// --- 宏定义与配置 ---
+#define NAMESIZE 20
+#define IDCARDSIZE 20
+#define IDSIZE 10
+#define CARIDSIZE 15
+#define TIMESIZE 30
+#define MSIZE 10
+#define WAITAREANUM 5
+#define INIT_CAPACITY 10
+
+// 颜色控制
+#define NONE          "\033[m"
+#define RED           "\033[0;32;31m"
+#define GREEN         "\033[0;32;32m"
+#define BLUE          "\033[0;32;34m"
+#define YELLOW        "\033[1;33m"
+
+#ifdef _WIN32
+#define CLEAR "cls"
+#else
+#define CLEAR "clear"
+#endif
+
+// --- 结构体定义 ---
+
+typedef struct {
+    char name[NAMESIZE];
+    uint64_t id : 30;
+    uint64_t passwd : 20;
+} Manager;
+
+typedef struct {
+    Manager manager[MSIZE];
+    size_t msize;
+} ManagerStore;
+
+typedef struct {
+    char name[NAMESIZE];
+    char idcard[IDCARDSIZE];
+    uint64_t phone;
+} User;
+
+typedef struct {
+    char seatid[IDSIZE];
+    bool isused;
+    char carid[CARIDSIZE];
+    User user;
+    time_t intime;         // 入场时间戳
+} CarSeat;
+
+typedef struct {
+    CarSeat*** parkinglot;
+    size_t* levelsizes;
+    size_t row;
+    size_t col;
+    int level;
+    CarSeat waitarea[WAITAREANUM];
+    size_t waitareasize;
+} CarSeatStore;
+
+typedef struct {
+    unsigned long long orderno;
+    time_t paytimesec;
+    char paytime[TIMESIZE];
+    char carid[CARIDSIZE];
+    float money;
+} Record;
+
+typedef struct {
+    Record* precords;
+    int size;
+    int capacity;
+} RecordStore;
+
+typedef struct {
+    char carid[CARIDSIZE];
+    float leftmoney;
+} VipCar;
+
+typedef struct {
+    VipCar* vip;
+    int size;
+    int capacity;
+} VipStore;
+
+typedef struct {
+    ManagerStore mgs;
+    CarSeatStore css;
+    RecordStore rs;
+    VipStore vip;
+} ParkingSystem;
+
+// --- 函数声明 ---
+ParkingSystem* InitSys(int levels, int rows, int cols);
+bool MRegister(ManagerStore* pms, uint64_t id, uint64_t passwd, const char* name);
+bool MLogin(const ManagerStore* pms, uint64_t id, uint64_t passwd);
+void AddVipCar(VipStore* pvs, const char* carid, float money);
+bool IsVip(VipStore* pvs, const char* carid);
+void CarIn(ParkingSystem* ps, const char* carid, User user);
+void CarOut(ParkingSystem* ps, const char* carid);
+void Refresh();
+void ShowSeatMessage(CarSeatStore* pcss);
+void ShowRecords(RecordStore* prs, int month);
+float CalPrice(time_t startTime, bool isVip);
+void AddRecord(RecordStore* prs, const char* carid, float money);
+#endif
